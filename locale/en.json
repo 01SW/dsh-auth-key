@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Access token authentication",
+    "description": "Replaces dsh's built-in launch token and remote-connection login with a fixed access token managed in Settings → Access token. With no token set, anyone who can reach dsh can open it directly and each browser shows a one-time reminder; once a token is set, every browser including this machine must enter it to open dsh, and session Cookies last until the browser closes. The token is stored as a credential record, takes effect immediately, can be rotated or cleared, and Bearer clients can use the same token. Anyone holding the token gets full owner access, so use a long random token and use TLS on untrusted networks."
+  }
+}

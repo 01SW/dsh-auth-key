@@ -1,0 +1,15 @@
+# Replace DSH's built-in web authentication with the fixed access-token
+# provider stored in DSH settings.
+#
+# - authentication-token: the per-launch random token, its Cookie and /connect
+# - remote-connection:   QR login, private login links and device pairing
+#
+# Both rows belong to the shipped web-app bundle; disabling them leaves this
+# plugin's provider as the only credential verifier for protected routes.
+- id: authentication-token
+  disabled: true
+- id: remote-connection
+  disabled: true
+- insert:
+    - id: auth-key
+      name: dsh-auth-key
