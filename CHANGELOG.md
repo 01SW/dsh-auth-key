@@ -5,6 +5,14 @@
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-28
+
+### Added
+
+- 支持 DSH Go 通过 SSH「已有 DSH」模式使用设置页的固定令牌登录。仅接受本机来源、回环 Host 的根路径请求，不启用官方随机令牌或 `/connect`。
+- 新增独立的 `dsh-auth-key-go` Cookie，绑定访问地址及协议，30 天过期。更换令牌后，旧 Cookie 无法再发起受保护请求或建立 WebSocket。
+- 新增登录边界测试和使用隔离 DSH WebServer、Connection、Gateway 的 HTTP / WebSocket 集成测试。
+
 ## [0.2.0] - 2026-12-17
 
 ### Added

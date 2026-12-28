@@ -214,6 +214,90 @@ function cookieValue(response) {
   return readCookie(setCookieHeader(response).split(';')[0])
 }
 
+function goRequest(url, headers = {}, remoteAddress = '127.0.0.1', localAddress = '127.0.0.1') {
+  const req = makeRequest({ url, headers })
+  Object.assign(req.socket, { localAddress, remoteAddress, localPort: 3080 })
+  return req
+}
+
+test('DSH Go accepts a fixed token through loopback or a same-host TCP relay', async () => {
+  const token = '手机+%&=?#12345678'
+  const url = `/?token=${encodeURIComponent(token)}`
+  for (const secure of [false, true]) {
+    const harness = await createHarness({ secure, record: tokenRecord(token) })
+    for (const address of ['127.0.0.1', '10.10.10.100']) {
+      const response = await dispatch(harness, goRequest(url, {}, address, address))
+      assert.equal(response.status, 303)
+      assert.equal(response.headers.location, './')
+      assert.equal(response.headers['referrer-policy'], 'no-referrer')
+      assert.equal(response.headers['cache-control'], 'no-store')
+      const header = setCookieHeader(response)
+      assert.match(header, /^dsh-auth-key-go=v2\..+; Max-Age=2592000; Path=\/; HttpOnly; SameSite=Strict/u)
+      assert.equal(header.endsWith('; Secure'), secure)
+      const cookie = header.split(';')[0]
+      const req = goRequest(STATE_PATH, { cookie: `dsh-key=stale; ${cookie}` }, address, address)
+      assert.equal((await dispatch(harness, req)).status, 200)
+      assert.equal((await dispatch(harness, goRequest('/', { cookie }))).body, 'APP_INDEX')
+      assert.equal(harness.provider.authenticate(goRequest(STATE_PATH, { cookie }, '10.10.10.200', address)), undefined)
+      assert.equal(harness.provider.authenticate(goRequest(STATE_PATH, { cookie: cookie.replace('dsh-auth-key-go=', 'dsh-key=') })), undefined)
+      assert.equal(harness.provider.authenticate(goRequest(STATE_PATH, { cookie: `${cookie}x` })), undefined)
+      assert.equal(harness.provider.authenticate(goRequest(STATE_PATH, { cookie, host: '127.0.0.1:8080' })), undefined)
+      for (const secret of [token, encodeURIComponent(token)]) {
+        assert.ok(!JSON.stringify([response.headers, response.body, harness.logs]).includes(secret))
+      }
+    }
+  }
+})
+
+test('DSH Go refuses ambiguous, unset and incorrect credentials even with an existing login', async () => {
+  const url = '/?token=fixed'
+  const empty = await createHarness()
+  assert.equal((await dispatch(empty, goRequest(url))).status, 401)
+  const harness = await createHarness({ record: tokenRecord('fixed') })
+  for (const target of ['/?token=', '/?token=wrong', '/?token=%20fixed', `${url}&token=fixed`, `${url}&x=1`]) {
+    const response = await dispatch(harness, goRequest(target, { authorization: 'Bearer fixed' }))
+    assert.equal(response.status, 401)
+    assert.equal(response.headers['set-cookie'], undefined)
+    assert.equal(response.body, '')
+  }
+  for (const method of ['HEAD', 'POST']) {
+    const request = goRequest(url)
+    request.method = method
+    assert.equal((await dispatch(harness, request)).status, 401)
+  }
+  assert.equal((await dispatch(harness, goRequest(`${STATE_PATH}?token=fixed`))).status, 401)
+  const index = await dispatch(harness, goRequest('/index.html?token=fixed'))
+  assert.equal(index.status, 401)
+  assert.equal(index.headers['set-cookie'], undefined)
+  assert.equal(index.headers['referrer-policy'], 'no-referrer')
+  assert.equal(index.body, '')
+})
+
+test('invalid request targets never put the query token in logs or a login form', async () => {
+  const harness = await createHarness({ record: tokenRecord('fixed') })
+  const response = makeResponse()
+  await harness.emit('webserver/request', goRequest('http://[invalid/?token=private-query'), response, assert.fail)
+  assert.equal(response.status, 400)
+  assert.equal(response.body, '')
+  assert.equal(response.headers['referrer-policy'], 'no-referrer')
+  assert.equal(harness.logs.length, 1) // plugin activation only
+})
+
+test('DSH Go denies LAN callers, spoofed proxy headers, browser requests and missing socket facts', async () => {
+  const harness = await createHarness({ record: tokenRecord('fixed') })
+  const url = '/?token=fixed'
+  const requests = [goRequest(url, {}, '10.10.10.201', '10.10.10.100'), makeRequest({ url }),
+    goRequest(url, { host: '10.10.10.100:3080' }), goRequest(url, { host: '127.0.0.1:8080' }),
+    goRequest(url, { origin: 'https://example.org' }), goRequest(url, { 'sec-fetch-site': 'cross-site' }),
+    goRequest(url, { 'x-forwarded-for': '127.0.0.1' }), goRequest(url, { forwarded: 'for=127.0.0.1' })]
+  for (const request of requests) {
+    const response = await dispatch(harness, request)
+    assert.equal(response.status, 403)
+    assert.equal(response.headers['set-cookie'], undefined)
+    assert.equal(response.headers['referrer-policy'], 'no-referrer')
+  }
+})
+
 function json(response) {
   return JSON.parse(response.body)
 }

@@ -1,6 +1,6 @@
 # dsh-auth-key 设计说明
 
-> 状态：0.2.0 已实现（2026-12-17）。以下接口细节以 `@deepseek-ai/dsh@0.3.0-rc.2` 的安装包源码和实际 `dsh web` 验证为准。
+> 状态：0.3.0（2026-12-28）。原网页登录基于 `@deepseek-ai/dsh@0.3.0-rc.2`，DSH Go 兼容登录在 `0.3.0-rc.4` 的隔离 WebServer 与 Gateway 上验证。
 
 ## 1. 目标
 
@@ -59,8 +59,9 @@ Provider 的判定：
 
 1. 令牌未设置 → 返回 owner Peer（包括本机和任何远程来源）。
 2. 请求的 authority（HTTP 为 `Host`，HTTPS 为完整 origin）上有有效的 `dsh-key` 会话 Cookie → 返回 owner Peer。
-3. `Authorization: Bearer <token>` 与当前令牌常数时间相等 → 返回 owner Peer。
-4. 否则返回 `undefined`；由于官方 Provider 已被禁用，最终由框架返回 `401`。
+3. 本机通道上的 `dsh-auth-key-go` Cookie 通过独立的受众与有效期检查 → 返回 owner Peer。
+4. `Authorization: Bearer <token>` 与当前令牌常数时间相等 → 返回 owner Peer。
+5. 否则返回 `undefined`；由于官方 Provider 已被禁用，最终由框架返回 `401`。
 
 没有回环直通、没有 `allowCidrs`，也没有按来源 IP 的例外；令牌设置后本机同样需要登录。
 
@@ -94,9 +95,17 @@ Provider 的判定：
 设计取舍：
 
 - 不含服务端过期时间，浏览器关闭即丢弃；同一浏览器会话内可重复访问。
-- 签名密钥由令牌派生，令牌改变或者清除后重新设置时，旧 Cookie 自动失效。
+- 签名密钥由令牌派生，换成不同令牌后旧 Cookie 不再通过校验；复用旧令牌可能重新接受其签发的 Cookie。清除令牌会恢复免登录访问。
 - 服务重启不改变签名密钥，所以同一浏览器会话内重启 dsh 不会掉登录；如果希望每次打开都重新输入，用户关闭浏览器会话即可。
 - Cookie 版本从旧设计的 `v1` 升到 `v2`，且签名域分离字符串不同，因此 0.1.0 的长期 Cookie 不会被 0.2.0 接受。
+
+#### DSH Go 的 SSH 兼容登录
+
+`webserver/request` 在路由鉴权之前处理 `/` 和 `/index.html` 带 `token` 的请求，避免将含令牌的地址作为登录页来源。仅允许无 `Origin` 和 `Sec-Fetch-Site` 的 `GET /?token=…`，要求仅一个查询参数，令牌必须与当前固定令牌完全一致。未设置、错误、重复参数或尝试通过 `/index.html` 交换返回 `401`，不符合通道要求返回 `403`。成功返回 `303 Location: ./`；响应均不带请求内容并设置 `no-store` 和 `no-referrer`。
+
+签发和使用均要求实际连接来自回环地址或同一 TCP 本地地址，并且 Host 为 `127.0.0.1:<实际监听端口>`，拒绝常见转发头。允许同地址是为兼容本机 systemd 回环 TCP 代理；不会因本机来源免除令牌验证。代理必须仅对本机开放，不能由此证明客户端已通过 SSH 认证。此机制依赖 DSH 传递实际 socket，缺少地址或端口时拒绝。
+
+仅接受完整名称 `dsh-auth-key-go`，复用 v2 签名但将受众改为 `go:<authority>`，避免改名后与网页 Cookie 混用。客户端 `Max-Age` 和服务端有效期均为 30 天。令牌轮换影响后续请求和升级，不主动断开现有 WebSocket。
 
 ### 3.4 登录页
 
@@ -177,7 +186,7 @@ Provider 的判定：
 | 风险 | 说明 | 缓解 |
 |---|---|---|
 | 未设置令牌 | 任何能连到端口的人都拥有 owner 权限 | 首次打开弹窗提示；支持设置强随机令牌；端口不要暴露公网 |
-| 令牌泄露 | 拿到令牌即 owner 权限 | 使用足够长的随机令牌；修改/清除令牌立即使旧 Cookie 和 Bearer 失效 |
+| 令牌泄露 | 拿到令牌即 owner 权限 | 使用足够长的随机令牌；改用新的随机值，不要清除或复用泄露的令牌 |
 | 明文传输 | HTTP 下登录表单、Cookie、Bearer 都可能被嗅探 | 仅可信网络使用；用 `--tls-cert` / `--tls-key` 或 TLS 反代；HTTPS 下 Cookie 带 `Secure` |
 | 暴力尝试 | 登录接口没有速率限制 | 使用高熵令牌；目前不在本插件中实现限流（已知限制） |
 | 会话 Cookie 持续 | 浏览器关闭前 Cookie 有效；被盗后可用到会话结束或令牌轮换 | `HttpOnly; SameSite=Strict`，不写持久化过期；清除/轮换令牌作废 |
@@ -190,9 +199,9 @@ Provider 的判定：
 ## 6. 与官方鉴权的关系
 
 - 官方 `authentication-token` 与 `remote-connection` 默认被禁用，本插件是唯一 Provider。
-- 禁用后不再有：`/?token=` 登录、启动随机 token URL、`/connect`、二维码/私有登录链接、设备配对、远程连接设置页。
+- 禁用后不再有：官方随机 token URL、`/connect`、二维码/私有登录链接、设备配对、远程连接设置页。固定令牌的 DSH Go 兼容登录由本插件单独处理。
 - `deviceHub` 等基础设施仍在，但不再有远程登录入口。
-- 本插件的登录 Cookie 不出现在远程连接设备列表里；清除浏览器数据或清除令牌是退出方式。
+- 本插件的登录 Cookie 不出现在远程连接设备列表里；可清除浏览器数据退出当前浏览器，或更换令牌阻止旧凭据建立新连接。
 
 ## 7. 兼容性
 
@@ -231,7 +240,7 @@ dsh-auth-key/
 - [x] 旧 Cookie 在更换令牌后失效；旧 Bearer 失效；新会话 Cookie 可用
 - [x] dsh 进程重启后凭据记录仍在、旧 Cookie 仍可用；无 Cookie 仍进入登录页
 - [x] 令牌未设置时清除/不设置状态：`GET /` 直接 `200`；`/connect` 为 `404`
-- [x] 官方 `?token=` 在设置令牌后不再换取 Cookie，只显示登录页
+- [x] DSH Go 本机通道可用固定令牌换取专用 Cookie；拒绝错误令牌、跨主机请求、过期 Cookie 和错误受众
 - [x] WebSocket `/api/remote.mux`：带 Cookie `101`，无 Cookie `401`（Host 与 Docker 端口映射）
 - [x] 初始包 patch 中 `authentication-token`、`remote-connection` 行 `disabled: true`
 - [x] 客户端 bundle 进入 web boot graph；Chromium 中设置页与警告弹窗实际渲染
@@ -241,6 +250,6 @@ dsh-auth-key/
 
 1. 登录状态是浏览器会话 Cookie，不是每次页面加载都要求输入令牌；如需更强隔离，可后续增加会话过期时间配置。
 2. 首次警告按浏览器 `localStorage` 记录，不同浏览器各提示一次；不是安装级别的一次性提示。
-3. 没有单独的“退出当前浏览器”按钮；清除令牌会结束所有会话。
+3. 没有单独的“退出当前浏览器”按钮；清除令牌不是退出操作，会恢复免登录访问。
 4. 没有登录限流、没有多令牌/设备管理、不接入 `deviceHub`。
 5. 官方 `remote-connection` 被禁用后，远程连接设置和设备配对不可用，这是“完全移除自带鉴权”的直接结果。

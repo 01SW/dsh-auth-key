@@ -11,6 +11,7 @@ import {
   decodeCookie,
   deriveCookieSecret,
   getHeader,
+  goSessionCookie,
   issueSessionCookie,
   normalizeToken,
   readCookie,
@@ -123,6 +124,23 @@ test('session Cookie round-trips and rejects tampering, wrong audience and wrong
   })).toString('base64url')
   const signatureV1 = createHmac('sha256', active.secret).update(bodyV1).digest('base64url')
   assert.equal(decodeCookie(`v1.${bodyV1}.${signatureV1}`, active.secret), undefined)
+})
+
+test('Go Cookie is audience-bound, survives reactivation and expires after exactly 30 days', () => {
+  const host = '127.0.0.1:3080'
+  const cookie = goSessionCookie(state(), host, false, NOW).split(';')[0]
+  const req = { headers: { host, cookie }, socket: { remoteAddress: '127.0.0.1', localPort: 3080 } }
+  const authenticate = time => createAuthenticator({
+    getState: () => state(), peer: 'owner', secure: () => false, now: () => time,
+  }).authenticate(req)
+  const expires = NOW + 30 * 24 * 3600 * 1000
+  assert.equal(authenticate(NOW - 1), undefined)
+  assert.equal(authenticate(NOW), 'owner')
+  assert.equal(authenticate(expires - 1), 'owner')
+  assert.equal(authenticate(expires), undefined)
+  req.socket.localPort = 3081
+  req.headers.host = '127.0.0.1:3081'
+  assert.equal(authenticate(NOW), undefined)
 })
 
 test('session Cookie attributes and deletion header', () => {
