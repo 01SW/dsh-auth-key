@@ -93,7 +93,7 @@ systemctl --user restart dsh-web.service
 
 ## 兼容性与限制
 
-- 目标：`@deepseek-ai/dsh` `^0.3.0-rc.2`（DSH Go 协议集成测试版本 `0.3.0-rc.4`）；Node 需满足 dsh 自身引擎要求。
+- 目标：`@deepseek-ai/dsh` `>=0.3.0-rc.2 <0.5.0-0`（已在 `0.4.0-rc.1` 上通过全部 30 项测试，集成测试版本 `0.4.0-rc.1`）；Node 需满足 dsh 自身引擎要求。
 - 插件运行时无第三方依赖，只使用 Node 内置模块和浏览器模块表中的 React；`webServer` 是可选注入。客户端部分通过 `settings.section` 和 `shell.overlay` 插槽提供设置页和提示弹窗。
 - 网页登录使用浏览器会话 Cookie，同一浏览器会话内所有标签页共享。没有单独的“退出此浏览器”按钮；要退出当前浏览器，可删除该站点的 Cookie 并关闭相关页面。
 - 首次提示按浏览器记录（`localStorage`），不是服务器全局只提示一次；不同浏览器会各自提示一次，直到各自关闭。

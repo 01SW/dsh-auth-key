@@ -5,6 +5,13 @@
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-29
+
+### Changed
+
+- 兼容 `@deepseek-ai/dsh` `0.4.0-rc.1`：`engines.dsh` 放宽为 `>=0.3.0-rc.2 <0.5.0-0`。
+- 在 `0.4.0-rc.1` 临时安装上重跑全部 30 项测试通过（含 DSH Go 集成测试）；客户端 `settings.section` / `shell.overlay` slot 在 0.4.0-rc.1 仍存在。
+
 ## [0.3.0] - 2026-12-28
 
 ### Added

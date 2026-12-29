@@ -1,6 +1,6 @@
 {
   "name": "dsh-auth-key",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "访问令牌鉴权插件：在 DSH 设置中设置固定 token，取代 dsh 自带的启动 token 鉴权。",
   "license": "MIT",
   "type": "module",
@@ -25,7 +25,7 @@
     "test": "node --test"
   },
   "engines": {
-    "dsh": "^0.3.0-rc.2"
+    "dsh": ">=0.3.0-rc.2 <0.5.0-0"
   },
   "dsh": {
     "bundle": {
